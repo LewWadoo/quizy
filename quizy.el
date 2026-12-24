@@ -43,20 +43,35 @@
   "Face used for an incorrect selection."
   :group 'quizy)
 
+(defface quizy-most-questions-face
+  '((t (:inherit success :weight bold)))
+  "Face used for categories with the most questions."
+  :group 'quizy)
+
+(defface quizy-least-questions-face
+  '((t (:inherit warning :weight bold)))
+  "Face used for categories with the fewest questions."
+  :group 'quizy)
+
 (cl-defstruct (quizy-question (:constructor quizy-question-create))
   title category answers correct image id)
 
 (defconst quizy--random-category "Случайный вопрос"
   "Display name for the unfiltered question choice.")
 
+(defconst quizy--uninitialized-deck :uninitialized
+  "Marker for a quiz whose question deck has not been shuffled yet.")
+
 (defvar-local quizy--questions nil)
 (defvar-local quizy--database-file nil)
 (defvar-local quizy--category nil)
+(defvar-local quizy--question-deck quizy--uninitialized-deck)
+(defvar-local quizy--question-total 0)
+(defvar-local quizy--question-number 0)
 (defvar-local quizy--current-question nil)
 (defvar-local quizy--current-answers nil)
 (defvar-local quizy--current-correct nil)
 (defvar-local quizy--selected-answer nil)
-(defvar-local quizy--last-question-id nil)
 
 (defun quizy--property-from-text (text property)
   "Return PROPERTY's value from an Org entry's property drawer in TEXT."
@@ -130,11 +145,50 @@ answers, a category, and a CORRECT value from 1 through 4."
   (delete-dups
    (sort (mapcar #'quizy-question-category quizy--questions) #'string<)))
 
+(defun quizy--category-options ()
+  "Return category completion candidates with question counts and highlights."
+  (let* ((counts
+          (mapcar
+           (lambda (category)
+             (cons category
+                   (cl-count category quizy--questions
+                             :key #'quizy-question-category
+                             :test #'equal)))
+           (quizy--categories)))
+         (values (mapcar #'cdr counts))
+         (most (apply #'max values))
+         (least (apply #'min values)))
+    (mapcar
+     (lambda (entry)
+       (let* ((category (car entry))
+              (count (cdr entry))
+              (most-p (= count most))
+              (least-p (= count least))
+              (marker
+               (cond
+                ((and most-p least-p) " [БОЛЬШЕ ВСЕГО / МЕНЬШЕ ВСЕГО]")
+                (most-p " [БОЛЬШЕ ВСЕГО]")
+                (least-p " [МЕНЬШЕ ВСЕГО]")
+                (t "")))
+              (face (cond
+                     ((and most-p least-p) 'highlight)
+                     (most-p 'quizy-most-questions-face)
+                     (least-p 'quizy-least-questions-face)))
+              (label (format "%s — вопросов: %d%s"
+                             category count marker)))
+         (cons (propertize label 'face face) category)))
+     counts)))
+
 (defun quizy--read-category ()
   "Prompt for a category or random questions."
-  (completing-read "Категория: "
-                   (cons quizy--random-category (quizy--categories))
-                   nil t nil nil quizy--random-category))
+  (let* ((options (quizy--category-options))
+         (selection
+          (completing-read "Категория: "
+                           (cons quizy--random-category
+                                 (mapcar #'car options))
+                           nil t nil nil quizy--random-category))
+         (option (assoc-string selection options)))
+    (if option (cdr option) selection)))
 
 (defun quizy--image-path (image)
   "Resolve IMAGE relative to the repository containing the database."
@@ -180,15 +234,33 @@ answers, a category, and a CORRECT value from 1 through 4."
     (widget-insert "\n")
     nil))
 
+(defun quizy--render-completion ()
+  "Render completion feedback after every question in the deck was answered."
+  (let ((inhibit-read-only t)
+        (category (if (equal quizy--category quizy--random-category)
+                      "всех категорий"
+                    (format "категории «%s»" quizy--category))))
+    (erase-buffer)
+    (insert (propertize "Quizy\n" 'face '(:height 1.5 :weight bold)))
+    (insert
+     (propertize
+      (format "Вы ответили на все %d вопросов %s."
+              quizy--question-total category)
+      'face 'quizy-correct-face))
+    (insert "\n\n[c] Выбрать категорию   [q] Выход\n")
+    (goto-char (point-min))))
+
 (defun quizy--render ()
   "Render the current question and its answer controls."
   (let ((inhibit-read-only t))
     (erase-buffer)
     (insert (propertize "Quizy\n" 'face '(:height 1.5 :weight bold)))
-    (insert (format "Категория: %s\n\n"
-                    (if (equal quizy--category quizy--random-category)
-                        quizy--random-category
-                      quizy--category)))
+    (insert
+     (format "Категория: %s — вопрос %d из %d\n\n"
+             (if (equal quizy--category quizy--random-category)
+                 quizy--random-category
+               quizy--category)
+             quizy--question-number quizy--question-total))
     (insert (propertize (quizy-question-title quizy--current-question)
                         'face '(:height 1.3 :weight bold)))
     (insert "\n\n")
@@ -220,40 +292,46 @@ answers, a category, and a CORRECT value from 1 through 4."
     (goto-char (point-min))))
 
 (defun quizy--choose-question ()
-  "Choose and render a random question matching the selected category."
+  "Choose the next question from a shuffled deck for the selected category."
   (let* ((pool (if (equal quizy--category quizy--random-category)
                    quizy--questions
                  (seq-filter
                   (lambda (question)
                     (equal quizy--category
                            (quizy-question-category question)))
-                  quizy--questions)))
-         (without-repeat
-          (seq-remove
-           (lambda (question)
-             (equal quizy--last-question-id (quizy-question-id question)))
-           pool)))
+                  quizy--questions))))
     (unless pool
       (user-error "No questions found for category: %s" quizy--category))
-    (let* ((question (seq-random-elt (or without-repeat pool)))
-           (answer-order (quizy--shuffle '(1 2 3 4))))
-      (setq quizy--current-question question
-            quizy--current-answers
-            (mapcar (lambda (number)
-                      (nth (1- number) (quizy-question-answers question)))
-                    answer-order)
-            quizy--current-correct
-            (1+ (cl-position (quizy-question-correct question)
-                             answer-order))
-            quizy--selected-answer nil
-            quizy--last-question-id (quizy-question-id question)))
-    (quizy--render)))
+    (when (eq quizy--question-deck quizy--uninitialized-deck)
+      (setq quizy--question-deck (quizy--shuffle pool)
+            quizy--question-total (length pool)
+            quizy--question-number 0))
+    (if (null quizy--question-deck)
+        (setq quizy--current-question nil
+              quizy--selected-answer nil)
+      (let* ((question (pop quizy--question-deck))
+             (answer-order (quizy--shuffle '(1 2 3 4))))
+        (setq quizy--current-question question
+              quizy--current-answers
+              (mapcar (lambda (number)
+                        (nth (1- number) (quizy-question-answers question)))
+                      answer-order)
+              quizy--current-correct
+              (1+ (cl-position (quizy-question-correct question)
+                               answer-order))
+              quizy--selected-answer nil
+              quizy--question-number (1+ quizy--question-number))))
+    (if quizy--current-question
+        (quizy--render)
+      (quizy--render-completion))))
 
 (defun quizy-next-question ()
   "Show another random question in the current category."
   (interactive)
   (unless quizy--questions
     (user-error "Start a quiz with M-x quizy first"))
+  (when (null quizy--current-question)
+    (user-error "All questions in this quiz have been answered"))
   (quizy--choose-question))
 
 (defun quizy-select-category ()
@@ -262,7 +340,7 @@ answers, a category, and a CORRECT value from 1 through 4."
   (unless quizy--questions
     (user-error "Start a quiz with M-x quizy first"))
   (setq quizy--category (quizy--read-category)
-        quizy--last-question-id nil)
+        quizy--question-deck quizy--uninitialized-deck)
   (quizy--choose-question))
 
 (defun quizy-answer (number)
@@ -317,7 +395,7 @@ answers, a category, and a CORRECT value from 1 through 4."
         (setq quizy--questions questions
               quizy--database-file (expand-file-name quizy-database-file)
               quizy--category (quizy--read-category)
-              quizy--last-question-id nil)
+              quizy--question-deck quizy--uninitialized-deck)
         (quizy--choose-question))
       (pop-to-buffer buffer))))
 

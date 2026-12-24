@@ -12920,23 +12920,6 @@ CLOCK: [2026-03-25 Wed 12:41]--[2026-03-25 Wed 12:56] =>  0:15
 :END:
 
 
-** Какая компания придумала видеокарты
-
-
-
-:PROPERTIES:
-:ID:       какая-компания-придумала-видеокарты-db260d0d
-:CATEGORY:   Технический прогресс
-:ANSWER1:    Арре
-:ANSWER2:    IBM
-:ANSWER3:    Nvidia
-:ANSWER4:    АМО
-:CORRECT:    3
-:IMAGE_LINK: nil
-:EXTRACTION_QUALITY: perfect
-:END:
-
-
 ** Как называется роман Фредрика
 
 
@@ -13182,13 +13165,13 @@ CLOCK: [2026-03-25 Wed 12:41]--[2026-03-25 Wed 12:56] =>  0:15
 :PROPERTIES:
 :ID:       какая-компания-придумала-видеокарты-gefo-e85de3e6
 :CATEGORY:   Технический прогресс
-:ANSWER1:    AMD
+:ANSWER1:    Apple
 :ANSWER2:    IBM
 :ANSWER3:    Nvidia
-:ANSWER4:    Intel
+:ANSWER4:    AMD
 :CORRECT:    3
 :IMAGE_LINK: nil
-:EXTRACTION_QUALITY: perfect
+:EXTRACTION_QUALITY: manual
 :END:
 
 
@@ -13268,12 +13251,12 @@ CLOCK: [2026-03-25 Wed 12:41]--[2026-03-25 Wed 12:56] =>  0:15
 :ID:       какая-технология-позволяет-платить-телеф-827a99ec
 :CATEGORY:   Технический прогресс
 :ANSWER1:    VGA
-:ANSWER2:    NFC
+:ANSWER2:    OMG
 :ANSWER3:    DSL
 :ANSWER4:    NFC
 :CORRECT:    4
 :IMAGE_LINK: nil
-:EXTRACTION_QUALITY: perfect
+:EXTRACTION_QUALITY: manual
 :END:
 
 
